@@ -91,6 +91,7 @@ def test_resolve_raises_when_both_hixl_paths_are_unavailable(monkeypatch):
 
 
 def test_hixl_communicator_reads_through_hixl_compat(monkeypatch):
+    monkeypatch.setattr(eplb_communicator, "is_950", lambda: True)
     engine = _Engine()
     monkeypatch.setitem(
         sys.modules,

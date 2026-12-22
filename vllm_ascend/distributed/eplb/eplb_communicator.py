@@ -33,7 +33,6 @@ _HIXL_MEMORY_ALIGNMENT = 2 * 1024 * 1024
 _HIXL_MAX_REGISTERED_REGIONS = 4000
 _TRANSFER_TIMEOUT_SECONDS = 300
 _STATUS_POLL_SECONDS = 0.0005
-_HIXL_INIT_OPTIONS = {"BufferPool": "0:0"}
 
 _ExpertMetadata = dict[tuple[int, int], tuple[tuple[int, ...], int]]
 
@@ -72,29 +71,23 @@ def _resolve_hixl_module() -> Any:
     return hixl_compat
 
 
-def _derive_hixl_init_options(device: torch.device) -> dict[str, str]:
-    """Auto-derive HIXL engine ``initialize`` options for this hardware.
-
-    Starts from ``_HIXL_INIT_OPTIONS`` (which disables the relay buffer pool).
-    On Ascend 950, also prefers ``PEER2PEER`` (fullmesh direct links) via
-    ``GlobalResourceConfig``: CANN 9.3.0 flipped the HIXL default D2D link
-    preference to ``PEER2NET`` (CLOS, through the switch plane), and
-    single-node Ascend 950 systems may leave that switch plane unprovisioned.
-    In that case the auto-generated CLOS edge still matches at the config
-    level, but its link never comes up, so every cross-device ``connect``
-    hangs in CONNECTING and times out with error 103901 while same-device HCCS
-    links keep working. Preferring ``PEER2PEER`` restores the pre-9.3.0
-    behaviour and stays safe on 950 multi-node superpods because the endpoint
-    matcher falls back to CLOS edges when no direct edge exists. See
-    vllm-ascend PR #22496 for the same finding on Atlas 850.
-    """
-    options = dict(_HIXL_INIT_OPTIONS)
+def _derive_hixl_init_options(device: torch.device, binding: Any) -> dict[str, str]:
+    """Prefer direct links on Ascend 950 when the HIXL binding accepts options."""
+    if not getattr(binding, "SUPPORTS_INIT_OPTIONS", True):
+        return {}
     try:
         if not is_950():
-            return options
+            return {}
     except Exception:
-        return options
-    options["GlobalResourceConfig"] = json.dumps({"comm_resource_config.link_priority": "PEER2PEER"})
+        logger.debug("Could not detect Ascend 950 for HIXL link selection", exc_info=True)
+        return {}
+
+    # CANN 9.3 can select a configured CLOS endpoint even when the switch
+    # plane is unreachable. Prefer direct links for intra-node transfers.
+    options = {
+        "BufferPool": "0:0",
+        "GlobalResourceConfig": json.dumps({"comm_resource_config.link_priority": "PEER2PEER"}),
+    }
     logger.info("HIXL EPLB derived init options for Ascend 950 (device %s): %s", device, options)
     return options
 
@@ -291,7 +284,7 @@ class _HixlSession:
             self._device = next(iter(communicators.values()))._device
             if any(c._device != self._device for c in communicators.values()):
                 raise ValueError("HIXL EPLB models must share one NPU device")
-            self._init_options = _derive_hixl_init_options(self._device)
+            self._init_options = _derive_hixl_init_options(self._device, self._hixl)
 
         def initialize_engine() -> None:
             import acl  # type: ignore[import-not-found, import-untyped]  # NPU worker runtime.

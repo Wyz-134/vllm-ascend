@@ -39,6 +39,9 @@ from typing import Any
 
 from vllm.logger import logger
 
+# The ctypes bridge can only construct an empty C++ options map.
+SUPPORTS_INIT_OPTIONS = False
+
 SUCCESS = 0
 PARAM_INVALID = 103900
 TIMEOUT = 103901

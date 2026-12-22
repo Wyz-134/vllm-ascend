@@ -200,7 +200,7 @@ def test_hixl_reads_registered_remote_expert(monkeypatch):
     communicator.execute()
 
     assert engine.local_engine == "192.0.2.1:12345"
-    assert engine.options == {"BufferPool": "0:0"}
+    assert engine.options == {}
     assert engine.connected == [("192.0.2.2:12346", 300_000)]
     assert len(engine.registered) == 1
     assert (engine.registered[0].addr, engine.registered[0].len) == (0, 2_097_152)
@@ -767,18 +767,17 @@ def test_partial_registration_rolls_back_only_successful_handles(monkeypatch):
                 "GlobalResourceConfig": json.dumps({"comm_resource_config.link_priority": "PEER2PEER"}),
             },
         ),
-        (lambda: False, {"BufferPool": "0:0"}),
-        (MagicMock(side_effect=RuntimeError("device probe failed")), {"BufferPool": "0:0"}),
+        (lambda: False, {}),
+        (MagicMock(side_effect=RuntimeError("device probe failed")), {}),
     ],
     ids=["ascend_950", "non_950", "probe_failure"],
 )
 def test_derive_hixl_init_options(monkeypatch, probe, expected):
     monkeypatch.setattr(eplb_communicator, "is_950", probe)
 
-    options = eplb_communicator._derive_hixl_init_options(torch.device("cpu"))
+    options = eplb_communicator._derive_hixl_init_options(torch.device("cpu"), SimpleNamespace())
 
     assert options == expected
-    assert eplb_communicator._HIXL_INIT_OPTIONS == {"BufferPool": "0:0"}
 
 
 def test_hixl_session_initialize_passes_derived_950_options(monkeypatch):
