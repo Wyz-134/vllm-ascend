@@ -1,0 +1,5 @@
+pr: 1
+entries:
+  - category: bugfix
+    text: Fixed async EPLB startup timeouts on single-node Ascend 950 systems where the switch plane is unreachable. The official HIXL binding now prefers direct links automatically.
+    hardware: [A5]
